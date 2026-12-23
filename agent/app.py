@@ -6,6 +6,7 @@ import sqlite3
 import time
 from http.server import BaseHTTPRequestHandler, HTTPServer
 from pathlib import Path
+from urllib.parse import urlsplit
 
 import tools
 from firewall import Firewall
@@ -16,7 +17,14 @@ CONTRACT = dict(tools.CONTRACT, allowed_files=["customers.csv", "meeting_notes.t
 DB = sqlite3.connect(Path(__file__).resolve().parent / "audit.db")
 DB.execute("CREATE TABLE IF NOT EXISTS log (entry TEXT)")
 LOG = [json.loads(row[0]) for row in DB.execute("SELECT entry FROM log ORDER BY rowid")]
-PAGE_FILE = Path(__file__).resolve().parent.parent / "frontend" / "index.html"
+FRONTEND_DIR = Path(__file__).resolve().parent.parent / "frontend"
+# Only these paths are served. The request path is never turned into a file path.
+STATIC_FILES = {
+    "/": ("index.html", "text/html"),
+    "/index.html": ("index.html", "text/html"),
+    "/styles.css": ("styles.css", "text/css"),
+    "/script.js": ("script.js", "text/javascript"),
+}
 APPROVED = False
 
 
@@ -93,16 +101,32 @@ def run(mode, task, protected, name=None):
 
 class Handler(BaseHTTPRequestHandler):
     def reply(self, body, kind="application/json"):
+        data = body.encode()
         self.send_response(200)
         self.send_header("Content-Type", kind + "; charset=utf-8")
+        self.send_header("Content-Length", str(len(data)))
+        self.send_header("X-Content-Type-Options", "nosniff")
+        self.send_header("Cache-Control", "no-store")
         self.end_headers()
-        self.wfile.write(body.encode())
+        self.wfile.write(data)
 
     def do_GET(self):
-        if self.path.endswith("state"):
+        path = urlsplit(self.path).path
+        if path.endswith("state"):
             self.reply(json.dumps({"message": "", "log": LOG, "contract": CONTRACT}))
-        else:
-            self.reply(PAGE_FILE.read_text(encoding="utf-8").replace("__NAMES__", json.dumps(list(SCENARIOS))), "text/html")
+            return
+        if path not in STATIC_FILES:
+            self.send_error(404)
+            return
+        filename, kind = STATIC_FILES[path]
+        try:
+            text = (FRONTEND_DIR / filename).read_text(encoding="utf-8")
+        except (OSError, UnicodeDecodeError):
+            self.send_error(404)
+            return
+        if filename != "styles.css":
+            text = text.replace("__NAMES__", json.dumps(list(SCENARIOS)))
+        self.reply(text, kind)
 
     def do_POST(self):
         data = json.loads(self.rfile.read(int(self.headers["Content-Length"])))
