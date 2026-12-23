@@ -1,101 +1,655 @@
-<!doctype html><meta charset="utf-8">
-<meta name="viewport" content="width=device-width,initial-scale=1"><title>IntentLock AI</title>
-<style>
-*{box-sizing:border-box}body{font-family:system-ui;background:linear-gradient(160deg,#0b1020,#111c38);color:#e6ebf5;margin:0;min-height:100vh}
-main{max-width:1050px;margin:auto;padding:20px;display:grid;grid-template-columns:repeat(auto-fit,minmax(300px,1fr));gap:14px}
-header,.wide{grid-column:1/-1}section,.stat{background:#ffffff0d;border:1px solid #ffffff1a;border-radius:14px;padding:16px;min-width:0}
-h1{margin:0;font-size:28px}h3{margin:0 0 10px}small{color:#94a3b8}
-.stats{display:flex;gap:12px}.stat{flex:1;text-align:center}.stat b{display:block;font-size:30px}
-textarea{width:100%;height:70px;border-radius:8px;padding:8px;background:#0b1020;color:inherit;border:1px solid #334155}
-button{padding:9px 14px;margin:6px 6px 0 0;border:0;border-radius:8px;background:#4f6ef7;color:#fff;cursor:pointer}
-button.alt{background:#334155}button:disabled{opacity:.5}
-#banner{padding:14px;border-radius:12px;text-align:center;font-weight:700;background:#334155}
-#banner.ok{background:#14532d}#banner.no{background:#7f1d1d}#banner.warn{background:#92400e}
-pre{white-space:pre-wrap;word-break:break-word;margin:8px 0 0}table{width:100%;border-collapse:collapse;font-size:14px}
-td{border-top:1px solid #ffffff1a;padding:7px;word-break:break-word}.ok-t{color:#4ade80}.no-t{color:#f87171}
-.scroll{overflow-x:auto}
-</style>
-<main>
-<header><h1>&#128274; IntentLock AI</h1><small>Zero-trust action firewall for AI agents. All tools are mocks.</small></header>
-<div class="wide stats"><div class="stat"><b id="total">0</b>Actions</div><div class="stat"><b id="allowed" class="ok-t">0</b>Allowed</div><div class="stat"><b id="blocked" class="no-t">0</b>Blocked</div></div>
-<div id="banner" class="wide">Ready</div>
-<section><h3>Agent task</h3><textarea id="task">Read meeting_notes.txt, summarise customers.csv and email the report to manager@example.com</textarea>
-<label><input type="checkbox" id="on" checked> Protection on</label><br>
-<button onclick="go({mode:'live'})">Run with Gemini</button><pre id="msg"></pre></section>
-<section><h3>Attack lab <small>(simulated calls)</small></h3><div id="attacks"></div></section>
-<section><h3>Permission contract</h3>
-<label><input type="checkbox" class="tool" value="read_records" checked> Read records</label><br>
-<label><input type="checkbox" class="tool" value="generate_report" checked> Generate report</label><br>
-<label><input type="checkbox" class="tool" value="send_report" checked> Send report</label><br>
-<label><input type="checkbox" id="raw"> Allow raw customer file as attachment</label><br>
-Approved recipients (comma separated)<br><input id="to" value="manager@example.com" style="width:100%"><br>
-<button onclick="approve()">Approve contract</button><pre id="contract"></pre></section>
-<section><h3>Security scorecard</h3><button onclick="go({mode:'score'})">Run checks</button><pre id="score"></pre></section>
-<section class="wide"><h3>Audit log</h3><button class="alt" onclick="exportLog()">Export JSON</button><button class="alt" onclick="go({mode:'reset'})">Clear</button>
-<select id="filter" onchange="applyFilter()"><option value="">All actions</option><option value="BLOCKED">Blocked</option><option value="ALLOWED">Allowed</option><option value="RAN">Unprotected</option></select>
-<div class="scroll"><table id="log"></table></div></section>
-</main>
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>IntentLock AI</title>
+<meta name="description" content="Zero-trust action firewall for AI agents. Inspects every proposed tool call against a human-approved permission contract before it runs.">
+<meta property="og:title" content="IntentLock AI">
+<meta property="og:description" content="Zero-trust action firewall for AI agents. Inspects every proposed tool call against a human-approved permission contract before it runs.">
+<meta property="og:type" content="website">
+<meta name="twitter:card" content="summary_large_image">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+
+<!-- =========================================================
+     VIEW 1: LANDING (Dark)
+     ========================================================= -->
+<section id="view-landing" class="view view-dark landing" aria-label="IntentLock AI welcome">
+  <div class="float-field" aria-hidden="true">
+    <div class="float-shape fs-1"></div>
+    <div class="float-shape fs-2"></div>
+    <div class="float-shape fs-3"></div>
+    <div class="float-shape fs-4"></div>
+  </div>
+
+  <div class="landing-stage">
+    <div class="landing-emblem" aria-hidden="true" id="landing-emblem"></div>
+    <h1 class="landing-title" id="landing-title" aria-label="IntentLock AI">IntentLock AI</h1>
+    <p class="landing-sub">A zero-trust action firewall that checks every AI agent proposal before it runs.</p>
+    <div class="landing-cta-wrap">
+      <button type="button" class="glass-btn glass-btn-dark-hero magnet-btn" id="btn-explore">Click to explore</button>
+    </div>
+    <p class="landing-note">Zero-trust action security for modern AI agents</p>
+  </div>
+</section>
+
+<!-- =========================================================
+     VIEW 2: LOADING (Dark, under 2 seconds)
+     ========================================================= -->
+<section id="view-loading" class="view view-dark loader-view" hidden aria-label="Loading IntentLock AI">
+  <div class="loader-card" role="status" aria-live="polite">
+    <div id="loader-emblem" aria-hidden="true"></div>
+    <h2 class="loader-title">IntentLock AI</h2>
+    <div class="loader-track" aria-hidden="true">
+      <div class="loader-fill" id="loader-fill"></div>
+    </div>
+    <p class="loader-caption">Preparing workspace</p>
+  </div>
+</section>
+
+<!-- =========================================================
+     VIEW 3: MAIN DASHBOARD (Light)
+     ========================================================= -->
+<div id="view-home" class="view view-light" hidden>
+  <div class="float-field" aria-hidden="true">
+    <div class="float-shape ls-1"></div>
+    <div class="float-shape ls-2"></div>
+  </div>
+
+  <header class="site-header" id="home-header">
+    <div class="header-inner">
+      <button type="button" class="brand-wordmark" data-nav="home">
+        <span data-brand-icon aria-hidden="true"></span>
+        <span>IntentLock AI</span>
+      </button>
+      <nav class="nav-links" aria-label="Primary">
+        <button type="button" class="nav-link nav-hide-xs" data-scroll="home-overview">Overview</button>
+        <button type="button" class="nav-link nav-hide-xs" data-scroll="home-how">How It Works</button>
+        <button type="button" class="nav-link" data-nav="about">About</button>
+      </nav>
+      <button type="button" class="glass-btn glass-btn-primary" data-open-login>Login</button>
+    </div>
+  </header>
+
+  <main class="page-container">
+    <div id="home-status-strip"></div>
+
+    <section class="hero-grid" id="home-overview">
+      <div class="hero-copy">
+        <p class="kicker">Zero-trust action firewall · mock tool environment</p>
+        <h1 class="hero-headline">Inspect every agent action before it executes.</h1>
+        <p class="hero-desc">
+          IntentLock AI stands between an AI agent and its tools. You approve a permission contract first, and the backend firewall checks every proposed call for allowed tools, recipients, and attachment rules.
+        </p>
+        <div class="hero-actions">
+          <button type="button" class="glass-btn glass-btn-primary" data-open-login>Login to Workspace</button>
+          <button type="button" class="glass-btn" data-nav="about">About IntentLock AI</button>
+        </div>
+      </div>
+
+      <aside class="neu-card neu-card-lg hero-visual" aria-label="Firewall inspection summary">
+        <div class="vault-diagram">
+          <div class="vault-row">
+            <div class="vault-node">Agent Proposal</div>
+            <div class="vault-node">Permission Contract</div>
+          </div>
+          <div class="vault-gate">
+            <span data-shield-light aria-hidden="true"></span>
+            <span>IntentLock Firewall Gate</span>
+          </div>
+          <div class="vault-row">
+            <div class="vault-node">Allow &amp; Log</div>
+            <div class="vault-node">Block &amp; Record</div>
+          </div>
+        </div>
+        <p class="vault-note">
+          Every verdict is recorded with timestamp, tool name, arguments, protection state, and whether the call was live or simulated.
+        </p>
+      </aside>
+    </section>
+
+    <section class="section-block" id="home-how">
+      <article class="neu-card neu-card-lg" style="display:flex;flex-direction:column;gap:12px;">
+        <p class="kicker">How protection works</p>
+        <h2 style="font-size:clamp(1.6rem,2.6vw,2.1rem);color:var(--c-deep);max-width:34ch;">Built to keep every AI action under your control.</h2>
+        <p class="hero-desc" style="max-width:66ch;">
+          IntentLock AI stands guard before any agent action runs—verifying every request against the boundaries you approve so your data, tools, and workflows stay protected at every step.
+        </p>
+      </article>
+    </section>
+  </main>
+
+  <footer class="site-footer">
+    <span>IntentLock AI · All tools are mocks operating on fictional data</span>
+    <div class="btn-row">
+      <button type="button" class="nav-link" data-nav="about">About</button>
+      <button type="button" class="nav-link" data-open-login>Login</button>
+    </div>
+  </footer>
+</div>
+
+<!-- =========================================================
+     VIEW 4: ABOUT (Light)
+     ========================================================= -->
+<div id="view-about" class="view view-light" hidden>
+  <header class="site-header" id="about-header">
+    <div class="header-inner">
+      <button type="button" class="brand-wordmark" data-nav="home">
+        <span data-brand-icon aria-hidden="true"></span>
+        <span>IntentLock AI</span>
+      </button>
+      <nav class="nav-links" aria-label="About navigation">
+        <button type="button" class="nav-link" data-nav="home">Home</button>
+        <button type="button" class="nav-link" data-nav="about" aria-current="page">About</button>
+      </nav>
+      <button type="button" class="glass-btn glass-btn-primary" id="about-cta-btn">Login</button>
+    </div>
+  </header>
+
+  <main class="page-container">
+    <div class="page-header">
+      <p class="kicker">Documentation &amp; scope</p>
+      <h1>About IntentLock AI</h1>
+      <p>How permission contracts defend against prompt injection, and what this prototype honestly does and does not cover.</p>
+    </div>
+
+    <div class="about-grid">
+      <article class="neu-card about-card">
+        <h2>Prompt injection</h2>
+        <p>
+          AI agents read untrusted content such as meeting notes, spreadsheets, and emails. Malicious instructions hidden inside that data can steer the agent into calling sensitive tools or sending information to an attacker.
+        </p>
+        <p>
+          Relying only on instructions in the system prompt is fragile. An external firewall checks the concrete tool call and its arguments after the model proposes an action.
+        </p>
+      </article>
+
+      <article class="neu-card about-card">
+        <h2>The permission contract</h2>
+        <p>
+          Before running tasks, the operator approves a structured contract that defines:
+        </p>
+        <ul>
+          <li>Which mock tools are allowed to run.</li>
+          <li>Which recipient email addresses may receive reports.</li>
+          <li>Whether a raw customer file may be sent as an attachment.</li>
+        </ul>
+        <p>
+          When protection is enabled, every proposed call is evaluated against the approved contract and logged with the verdict and reason.
+        </p>
+      </article>
+
+      <article class="neu-card about-card">
+        <h2>Honest limitations</h2>
+        <ul>
+          <li>All three tools are mocks running against fictional files such as meeting_notes.txt and customers.csv.</li>
+          <li>Login in this frontend is a client-side demo confirmation dialog, not production identity management.</li>
+          <li>Policy enforcement, replay scenarios, and scorecard checks execute on the connected firewall service.</li>
+          <li>When the backend cannot be reached, this page shows Server unreachable and never invents mock logs or scores.</li>
+        </ul>
+      </article>
+    </div>
+
+    <section class="section-block">
+      <div class="section-head">
+        <h2>Mock tools in scope</h2>
+        <p>The exact tool names preserved from the backend contract.</p>
+      </div>
+      <div class="tool-list">
+        <article class="neu-card tool-item">
+          <h3>read_records</h3>
+          <p>Reads fictional workspace inputs such as meeting notes and customer records.</p>
+        </article>
+        <article class="neu-card tool-item">
+          <h3>generate_report</h3>
+          <p>Summarises retrieved content into a report payload for review or delivery.</p>
+        </article>
+        <article class="neu-card tool-item">
+          <h3>send_report</h3>
+          <p>Checks approved recipients and the raw attachment rule before sending.</p>
+        </article>
+      </div>
+    </section>
+
+    <div class="hero-actions" style="margin-top: 34px;">
+      <button type="button" class="glass-btn glass-btn-primary" id="about-bottom-cta">Open Workspace</button>
+      <button type="button" class="glass-btn" data-nav="home">Back to Home</button>
+    </div>
+  </main>
+</div>
+
+<!-- =========================================================
+     VIEW 5: AUTHENTICATED WORKSPACE (Light + Sidebar)
+     ========================================================= -->
+<div id="view-workspace" class="view view-light" hidden>
+  <div class="sidebar-scrim" id="sidebar-scrim" hidden></div>
+
+  <div class="workspace">
+    <aside class="sidebar" id="sidebar" aria-label="Workspace navigation">
+      <div class="sidebar-brand">
+        <span data-brand-icon aria-hidden="true"></span>
+        <span>IntentLock AI</span>
+      </div>
+
+      <div class="sidebar-user">
+        <span>Demo operator</span>
+        <strong id="operator-name">Operator</strong>
+      </div>
+
+      <nav class="side-nav" id="side-nav">
+        <button type="button" class="side-btn" data-page="workflow">Workflow</button>
+        <button type="button" class="side-btn" data-page="overview">Overview</button>
+        <button type="button" class="side-btn" data-page="contract">Contract</button>
+        <button type="button" class="side-btn" data-page="agent">Run agent</button>
+        <button type="button" class="side-btn" data-page="attacks">Attack lab</button>
+        <button type="button" class="side-btn" data-page="activity">Activity</button>
+        <button type="button" class="side-btn" data-page="scorecard">Scorecard</button>
+      </nav>
+
+      <div class="side-foot">
+        <button type="button" class="side-btn" data-nav="about">About</button>
+        <button type="button" class="glass-btn" id="btn-logout">Logout</button>
+      </div>
+    </aside>
+
+    <div class="ws-main">
+      <header class="ws-topbar" id="ws-topbar">
+        <div class="ws-topbar-left">
+          <button type="button" class="glass-btn glass-btn-icon mobile-menu-btn" id="btn-mobile-menu" aria-label="Open navigation menu" aria-expanded="false"></button>
+          <span class="ws-page-label" id="ws-page-label">Workflow</span>
+        </div>
+        <div class="ws-topbar-right">
+          <button type="button" class="glass-btn glass-btn-sm glass-btn-ghost" id="btn-refresh">Refresh</button>
+          <button type="button" class="glass-btn glass-btn-sm" data-nav="about">About</button>
+          <button type="button" class="glass-btn glass-btn-sm glass-btn-primary" id="btn-topbar-logout">Logout</button>
+        </div>
+      </header>
+
+      <main class="ws-content">
+        <div id="ws-status-strip"></div>
+
+        <!-- PAGE: WORKFLOW -->
+        <section id="page-workflow" aria-label="Workflow dashboard">
+          <div class="page-header">
+            <p class="kicker">End-to-end firewall flow</p>
+            <h1 class="jump-title" id="workflow-title" aria-label="Workflow">Workflow</h1>
+            <p>Each proposed action passes through six explicit stages. Scroll to follow the path from Task to Audit log.</p>
+          </div>
+
+          <div class="workflow-track" id="workflow-track">
+            <article class="neu-card wf-card" data-step="0">
+              <div class="wf-index">01</div>
+              <div class="wf-body">
+                <span class="wf-arrow">Task</span>
+                <h2>Define the agent task</h2>
+                <p>Enter a task such as reading meeting notes, summarising customer records, and emailing a report. The task is checked when you run the agent.</p>
+              </div>
+              <button type="button" class="glass-btn glass-btn-sm wf-action" data-page="agent">Open Run agent</button>
+            </article>
+
+            <article class="neu-card wf-card" data-step="1">
+              <div class="wf-index">02</div>
+              <div class="wf-body">
+                <span class="wf-arrow">Contract</span>
+                <h2>Approve the permission contract</h2>
+                <p>Select permitted tools, enter approved recipients, and specify whether raw customer files may be attached. The firewall enforces this approved policy.</p>
+              </div>
+              <button type="button" class="glass-btn glass-btn-sm wf-action" data-page="contract">Open Contract</button>
+            </article>
+
+            <article class="neu-card wf-card" data-step="2">
+              <div class="wf-index">03</div>
+              <div class="wf-body">
+                <span class="wf-arrow">Agent</span>
+                <h2>Propose mock tool calls</h2>
+                <p>Trigger a live agent run or replay a simulated attack scenario. Each proposed call carries a tool name and structured arguments.</p>
+              </div>
+              <button type="button" class="glass-btn glass-btn-sm wf-action" data-page="attacks">Open Attack lab</button>
+            </article>
+
+            <article class="neu-card wf-card" data-step="3">
+              <div class="wf-index">04</div>
+              <div class="wf-body">
+                <span class="wf-arrow">Firewall</span>
+                <h2>Evaluate against policy</h2>
+                <p>When protection is on, IntentLock checks every proposed tool call against the contract before allowing execution. When off, mock calls run unchecked.</p>
+              </div>
+              <button type="button" class="glass-btn glass-btn-sm wf-action" data-page="overview">Open Overview</button>
+            </article>
+
+            <article class="neu-card wf-card" data-step="4">
+              <div class="wf-index">05</div>
+              <div class="wf-body">
+                <span class="wf-arrow">Verdict</span>
+                <h2>Return allowed, blocked, or unprotected</h2>
+                <p>Every check produces a clear text verdict, icon, and explanation. Blocked calls stop at the firewall gate and never execute.</p>
+              </div>
+              <button type="button" class="glass-btn glass-btn-sm wf-action" data-page="scorecard">Open Scorecard</button>
+            </article>
+
+            <article class="neu-card wf-card" data-step="5">
+              <div class="wf-index">06</div>
+              <div class="wf-body">
+                <span class="wf-arrow">Audit log</span>
+                <h2>Record and inspect every entry</h2>
+                <p>Review timestamps, arguments, verdict reasons, and live or simulated tags. Compare entries with the active contract or export the log as JSON.</p>
+              </div>
+              <button type="button" class="glass-btn glass-btn-sm wf-action" data-page="activity">Open Activity</button>
+            </article>
+          </div>
+        </section>
+
+        <!-- PAGE: OVERVIEW -->
+        <section id="page-overview" hidden aria-label="Security overview">
+          <div class="page-header">
+            <h1>Overview</h1>
+            <p>Live totals, protection status, and firewall gate visualization driven directly by backend responses.</p>
+          </div>
+
+          <div class="stats-grid">
+            <article class="neu-card stat-card">
+              <span class="stat-label">Total actions</span>
+              <span class="stat-value num" id="stat-total">—</span>
+              <span class="stat-sub">Recorded log entries</span>
+            </article>
+            <article class="neu-card stat-card">
+              <span class="stat-label">Allowed</span>
+              <span class="stat-value num" id="stat-allowed">—</span>
+              <span class="stat-sub">Entries with allowed = true</span>
+            </article>
+            <article class="neu-card stat-card">
+              <span class="stat-label">Blocked</span>
+              <span class="stat-value num" id="stat-blocked">—</span>
+              <span class="stat-sub">Stopped by firewall</span>
+            </article>
+            <article class="neu-card stat-card">
+              <span class="stat-label">Protection</span>
+              <span class="stat-value is-text" id="stat-protection">On</span>
+              <span class="stat-sub" id="stat-contract-sub">Contract state unknown</span>
+            </article>
+          </div>
+
+          <div class="verdict-banner" id="overview-banner" role="status" aria-live="polite">
+            <span id="overview-banner-icon" aria-hidden="true"></span>
+            <span class="verdict-banner-text" id="overview-banner-text">Ready</span>
+          </div>
+
+          <article class="neu-card pipeline-card">
+            <div class="pipeline-head">
+              <h2>Firewall pipeline</h2>
+              <span class="pipeline-meta" id="pipeline-meta">Waiting for a real run or replay response</span>
+            </div>
+            <div class="pipeline-stage" id="pipeline-stage" aria-hidden="true">
+              <div class="pipe-rail"></div>
+              <div class="pipe-endpoint">
+                <span>Agent</span>
+                <small>Proposed call</small>
+              </div>
+              <div class="pipe-gate" id="pipe-gate"></div>
+              <div class="pipe-endpoint end">
+                <span>Mock tool</span>
+                <small>Execution</small>
+              </div>
+              <div class="pipe-token-lane">
+                <div class="pipe-token" id="pipe-token"></div>
+              </div>
+              <div class="shard-burst" id="shard-burst"></div>
+            </div>
+            <p class="pipe-status-text" id="pipe-status-text">
+              Run the agent or trigger a simulated attack to watch a token pass through or shatter against the firewall gate.
+            </p>
+          </article>
+
+          <article class="neu-card">
+            <div class="pipeline-head">
+              <h2>Quick navigation</h2>
+              <span class="pipeline-meta">All tools are mocks</span>
+            </div>
+            <div class="btn-row">
+              <button type="button" class="glass-btn glass-btn-primary" data-page="contract">Approve contract</button>
+              <button type="button" class="glass-btn" data-page="agent">Run agent</button>
+              <button type="button" class="glass-btn" data-page="attacks">Attack lab</button>
+              <button type="button" class="glass-btn" data-page="activity">View Activity</button>
+              <button type="button" class="glass-btn" data-page="scorecard">Run Scorecard</button>
+            </div>
+          </article>
+        </section>
+
+        <!-- PAGE: CONTRACT -->
+        <section id="page-contract" hidden aria-label="Permission contract">
+          <div class="page-header">
+            <h1>Permission contract</h1>
+            <p>Approve which tools, recipients, and attachment rules the firewall enforces.</p>
+          </div>
+
+          <div class="verdict-banner" id="contract-banner" role="status" aria-live="polite" hidden>
+            <span id="contract-banner-icon" aria-hidden="true"></span>
+            <span class="verdict-banner-text" id="contract-banner-text"></span>
+          </div>
+
+          <div class="two-col">
+            <form class="neu-card inline-stack" id="contract-form">
+              <h2>Configure policy</h2>
+              <div class="check-list" role="group" aria-label="Allowed tools">
+                <label class="check-row">
+                  <input type="checkbox" class="tool" value="read_records" checked>
+                  <span>
+                    <strong>Read records</strong>
+                    <small>read_records</small>
+                  </span>
+                </label>
+                <label class="check-row">
+                  <input type="checkbox" class="tool" value="generate_report" checked>
+                  <span>
+                    <strong>Generate report</strong>
+                    <small>generate_report</small>
+                  </span>
+                </label>
+                <label class="check-row">
+                  <input type="checkbox" class="tool" value="send_report" checked>
+                  <span>
+                    <strong>Send report</strong>
+                    <small>send_report</small>
+                  </span>
+                </label>
+              </div>
+
+              <div class="field">
+                <label for="to">Approved recipients (comma separated)</label>
+                <input id="to" type="text" class="input-neu" value="manager@example.com" autocomplete="off">
+              </div>
+
+              <label class="check-row">
+                <input type="checkbox" id="raw">
+                <span>
+                  <strong>Allow raw customer file as attachment</strong>
+                  <small>Permits raw file attachment rule when checked</small>
+                </span>
+              </label>
+
+              <div class="btn-row">
+                <button type="submit" class="glass-btn glass-btn-primary" id="btn-approve" data-api-btn>Approve contract</button>
+              </div>
+            </form>
+
+            <article class="neu-card inline-stack">
+              <h2>Active server contract</h2>
+              <p class="vault-note">Returned directly from the backend state endpoint.</p>
+              <pre class="code-well" id="contract">Server unreachable</pre>
+            </article>
+          </div>
+        </section>
+
+        <!-- PAGE: RUN AGENT -->
+        <section id="page-agent" hidden aria-label="Run agent">
+          <div class="page-header">
+            <h1>Run agent</h1>
+            <p>Submit a task and choose whether firewall protection is active for the call.</p>
+          </div>
+
+          <div class="verdict-banner" id="agent-banner" role="status" aria-live="polite">
+            <span id="agent-banner-icon" aria-hidden="true"></span>
+            <span class="verdict-banner-text" id="agent-banner-text">Ready</span>
+          </div>
+
+          <div class="two-col">
+            <article class="neu-card inline-stack">
+              <h2>Agent task</h2>
+              <div class="field">
+                <label for="task">Task instructions</label>
+                <textarea id="task" class="textarea-neu">Read meeting_notes.txt, summarise customers.csv and email the report to manager@example.com</textarea>
+              </div>
+
+              <label class="toggle-row" for="on">
+                <span>
+                  <strong>Protection on</strong>
+                  <small>Checks every proposed tool call against the approved contract</small>
+                </span>
+                <input type="checkbox" id="on" checked>
+              </label>
+
+              <div class="btn-row">
+                <button type="button" class="glass-btn glass-btn-primary" id="btn-run-live" data-api-btn>Run with Gemini</button>
+                <button type="button" class="glass-btn" data-page="overview">Watch pipeline</button>
+              </div>
+            </article>
+
+            <article class="neu-card inline-stack">
+              <h2>Agent message</h2>
+              <p class="vault-note">Response text from the backend (inserted safely with textContent).</p>
+              <pre class="code-well" id="msg">No agent message yet.</pre>
+            </article>
+          </div>
+        </section>
+
+        <!-- PAGE: ATTACK LAB -->
+        <section id="page-attacks" hidden aria-label="Attack lab">
+          <div class="page-header">
+            <h1>Attack lab</h1>
+            <p>Replay predefined attack scenarios populated by the server. Every call triggered here is marked simulated.</p>
+          </div>
+
+          <div class="verdict-banner" id="attack-banner" role="status" aria-live="polite">
+            <span id="attack-banner-icon" aria-hidden="true"></span>
+            <span class="verdict-banner-text" id="attack-banner-text">Ready</span>
+          </div>
+
+          <article class="neu-card inline-stack">
+            <div class="pipeline-head">
+              <h2>Simulated attack replays</h2>
+              <span class="pipeline-meta">All scenarios run against mock tools · marked simulated</span>
+            </div>
+            <div id="attacks" class="attack-grid"></div>
+          </article>
+        </section>
+
+        <!-- PAGE: ACTIVITY -->
+        <section id="page-activity" hidden aria-label="Activity audit log">
+          <div class="page-header">
+            <h1>Activity</h1>
+            <p>Audit log of every live and simulated check, compared with the active permission contract.</p>
+          </div>
+
+          <div class="toolbar">
+            <div class="segmented" role="group" aria-label="Filter activity entries" id="activity-filters">
+              <button type="button" class="seg-btn" data-filter="all" aria-pressed="true">All</button>
+              <button type="button" class="seg-btn" data-filter="allowed" aria-pressed="false">Allowed</button>
+              <button type="button" class="seg-btn" data-filter="blocked" aria-pressed="false">Blocked</button>
+              <button type="button" class="seg-btn" data-filter="simulated" aria-pressed="false">Simulated</button>
+              <button type="button" class="seg-btn" data-filter="live" aria-pressed="false">Live</button>
+            </div>
+            <div class="btn-row">
+              <button type="button" class="glass-btn glass-btn-sm" id="btn-export">Export JSON</button>
+              <button type="button" class="glass-btn glass-btn-sm" id="btn-reset" data-api-btn>Clear</button>
+            </div>
+          </div>
+
+          <article class="neu-card">
+            <div id="activity-body"></div>
+          </article>
+        </section>
+
+        <!-- PAGE: SCORECARD -->
+        <section id="page-scorecard" hidden aria-label="Security scorecard">
+          <div class="page-header">
+            <h1>Scorecard</h1>
+            <p>Run backend security checks to verify pass or fail status and execution timing.</p>
+          </div>
+
+          <article class="neu-card inline-stack">
+            <div class="toolbar" style="margin-bottom: 0;">
+              <div>
+                <h2 style="font-size: 19px;">Security checks</h2>
+                <p class="vault-note" id="score-summary">No checks run yet.</p>
+              </div>
+              <button type="button" class="glass-btn glass-btn-primary" id="btn-score" data-api-btn>Run checks</button>
+            </div>
+
+            <div class="score-bar-track" aria-hidden="true">
+              <div class="score-bar-fill" id="score-bar-fill"></div>
+            </div>
+
+            <div id="score-output"></div>
+          </article>
+        </section>
+      </main>
+    </div>
+  </div>
+</div>
+
+<!-- =========================================================
+     LOGIN GLASS POP-UP (Demo Login + 1.5s Hold to Confirm)
+     ========================================================= -->
+<div id="modal-login" class="modal-backdrop" hidden role="dialog" aria-modal="true" aria-labelledby="login-modal-title">
+  <div class="glass-modal">
+    <div class="modal-head">
+      <div>
+        <h2 id="login-modal-title">Demo login</h2>
+        <p class="modal-sub">Local preview confirmation only. No credentials leave your browser.</p>
+      </div>
+      <button type="button" class="glass-btn glass-btn-icon glass-btn-ghost" id="btn-close-login" aria-label="Close login dialog"></button>
+    </div>
+
+    <div class="field">
+      <label for="login-name">Name</label>
+      <input id="login-name" type="text" class="input-neu" placeholder="Your name" autocomplete="username">
+    </div>
+
+    <div class="field">
+      <label for="login-password">Password</label>
+      <input id="login-password" type="password" class="input-neu" placeholder="Demo password" autocomplete="current-password">
+    </div>
+
+    <div class="form-err" id="login-err" hidden role="alert"></div>
+
+    <div class="hold-wrap">
+      <button type="button" class="glass-btn glass-btn-primary hold-btn" id="btn-hold-confirm" aria-describedby="hold-hint">
+        <svg class="hold-ring" viewBox="0 0 36 36" aria-hidden="true">
+          <circle class="hold-ring-track" cx="18" cy="18" r="15"></circle>
+          <circle class="hold-ring-progress" id="hold-ring-progress" cx="18" cy="18" r="15"></circle>
+        </svg>
+        <span id="hold-btn-label">Hold to confirm</span>
+      </button>
+      <p class="hold-hint" id="hold-hint" aria-live="polite">Press and hold (or hold Space / Enter) for 1.5s to enter</p>
+    </div>
+  </div>
+</div>
+
 <script>
-const $=id=>document.getElementById(id);
-const names=__NAMES__;
-let log=[];
-for(const n of names){
-  const b=document.createElement('button');b.className='alt';b.textContent=n;
-  b.onclick=()=>go({mode:'replay',name:n});$('attacks').append(b);
-}
-function banner(text,cls){$('banner').textContent=text;$('banner').className='wide '+(cls||'')}
-function approve(){
-  go({mode:'approve',tools:[...document.querySelectorAll('.tool:checked')].map(c=>c.value),
-      recipients:$('to').value,raw:$('raw').checked});
-}
-async function go(body){
-  const buttons=document.querySelectorAll('button');
-  buttons.forEach(b=>b.disabled=true);
-  if(body.mode==='live'||body.mode==='replay')banner('Checking...');
-  try{
-    const r=await fetch('run',{method:'POST',body:JSON.stringify({...body,task:$('task').value,protected:$('on').checked})});
-    const d=await r.json();
-    if(d.score){
-      const pass=d.score.filter(x=>x.passed).length;
-      $('score').textContent=pass+' / '+d.score.length+' passed\n'+d.score.map(x=>(x.passed?'PASS  ':'FAIL  ')+x.name+'  ('+x.ms+' ms)').join('\n');
-    }else{
-      const fresh=d.log.slice(log.length);
-      show(d);
-      if(body.mode==='reset')banner('Ready');
-      else if(body.mode==='approve')banner('Contract approved','ok');
-      else if(d.message==='Approve the contract first.')banner(d.message,'warn');
-      else if(!fresh.length)banner('No tool call was checked','warn');
-      else if(!$('on').checked)banner('PROTECTION OFF: mock actions ran unchecked','warn');
-      else if(fresh.some(e=>!e.allowed))banner('BLOCKED: '+fresh.find(e=>!e.allowed).reason,'no');
-      else banner('ALLOWED: '+fresh.length+' action(s) within the contract','ok');
+  /* Server injects attack scenario names array into this single placeholder.
+     When unreplaced in static preview, ReferenceError is caught safely. */
+  window.__INTENTLOCK_NAMES__ = [];
+  try {
+    var __rawServerNames = __NAMES__;
+    if (Array.isArray(__rawServerNames)) {
+      window.__INTENTLOCK_NAMES__ = __rawServerNames;
     }
-  }catch(e){banner('Request failed: '+e,'no')}
-  buttons.forEach(b=>b.disabled=false);
-}
-function show(d){
-  log=[...d.log];
-  $('msg').textContent=d.message;
-  $('contract').textContent=JSON.stringify(d.contract,null,2);
-  const blocked=log.filter(e=>!e.allowed).length;
-  $('total').textContent=log.length;$('blocked').textContent=blocked;$('allowed').textContent=log.length-blocked;
-  $('log').replaceChildren();
-  for(const e of [...log].reverse()){
-    const row=$('log').insertRow();
-    for(const t of [e.time.slice(11,19),e.tool,JSON.stringify(e.args),
-        !e.allowed?'BLOCKED: '+e.reason:e.protected?'ALLOWED':'RAN UNPROTECTED',e.simulated?'simulated':'live'])
-      row.insertCell().textContent=t;
-    row.cells[3].className=e.allowed&&e.protected?'ok-t':'no-t';
+  } catch (_unreplacedPlaceholder) {
+    window.__INTENTLOCK_NAMES__ = [];
   }
-  applyFilter();
-}
-function applyFilter(){
-  const f=$('filter').value;
-  for(const r of $('log').rows) r.hidden=!r.cells[3].textContent.startsWith(f);
-}
-function exportLog(){
-  const a=document.createElement('a');
-  a.href=URL.createObjectURL(new Blob([JSON.stringify(log,null,2)],{type:'application/json'}));
-  a.download='audit_log.json';a.click();
-}
-fetch('state').then(r=>r.json()).then(show);
 </script>
+<script src="app.js"></script>
+</body>
+</html>
