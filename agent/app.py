@@ -22,8 +22,8 @@ FRONTEND_DIR = Path(__file__).resolve().parent.parent / "frontend"
 STATIC_FILES = {
     "/": ("index.html", "text/html"),
     "/index.html": ("index.html", "text/html"),
-    "/styles.css": ("styles.css", "text/css"),
-    "/script.js": ("script.js", "text/javascript"),
+    "/style.css": ("style.css", "text/css"),
+    "/app.js": ("app.js", "text/javascript"),
 }
 APPROVED = False
 
@@ -124,7 +124,7 @@ class Handler(BaseHTTPRequestHandler):
         except (OSError, UnicodeDecodeError):
             self.send_error(404)
             return
-        if filename != "styles.css":
+        if filename == "index.html":
             text = text.replace("__NAMES__", json.dumps(list(SCENARIOS)))
         self.reply(text, kind)
 

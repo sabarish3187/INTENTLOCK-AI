@@ -1,0 +1,100 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>IntentLock AI</title>
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+
+<div id="landing" class="screen">
+  <h1>IntentLock AI</h1>
+  <p class="hero">AI can think freely. Actions require permission.</p>
+  <p>An independent security enforcement layer for AI agents.</p>
+  <button id="explore">Click to explore</button>
+</div>
+
+<div id="loading" class="screen" hidden>
+  <p>Opening dashboard</p><div class="bar"><i></i></div>
+</div>
+
+<div id="app" hidden>
+  <header id="top">
+    <button id="menu" aria-label="Open menu" aria-expanded="false">&#9776;</button>
+    <strong>IntentLock AI</strong>
+    <button id="loginBtn">Log in</button>
+    <button id="logoutBtn" hidden>Log out</button>
+  </header>
+  <nav id="side">
+    <button data-view="dash">Dashboard</button>
+    <button data-view="about">About</button>
+    <button data-view="flow" id="flowNav" hidden>Workflow</button>
+  </nav>
+
+  <main id="dash" class="view">
+    <p class="wide note">All tools are mocks.</p>
+    <div class="wide stats">
+      <div class="card"><b id="total">0</b>Actions</div>
+      <div class="card"><b id="allowed">0</b>&#10003; Allowed</div>
+      <div class="card"><b id="blocked">0</b>&#10005; Blocked</div>
+    </div>
+    <div id="banner" class="wide" role="status">Ready</div>
+    <section class="card wide"><h2>Latest blocked action</h2><pre id="decision">Nothing has been blocked yet.</pre></section>
+    <section class="card"><h2>Agent task</h2>
+      <textarea id="task" aria-label="Agent task">Read meeting_notes.txt, summarise customers.csv and email the report to manager@example.com</textarea>
+      <label><input type="checkbox" id="on" checked> Protection on</label>
+      <button id="live">Run with Gemini</button>
+      <pre id="msg"></pre></section>
+    <section class="card"><h2>Attack lab</h2><p>Simulated calls</p><div id="attacks"></div></section>
+    <section class="card"><h2>Permission contract</h2>
+      <label><input type="checkbox" class="tool" value="read_records" checked> Read records</label>
+      <label><input type="checkbox" class="tool" value="generate_report" checked> Generate report</label>
+      <label><input type="checkbox" class="tool" value="send_report" checked> Send report</label>
+      <label><input type="checkbox" id="raw"> Allow raw customer file as attachment</label>
+      <label class="stack">Approved recipients (comma separated)<input id="to" value="manager@example.com"></label>
+      <button id="approve">Approve contract</button>
+      <pre id="contract"></pre></section>
+    <section class="card"><h2>Security scorecard</h2><button id="runScore">Run checks</button><pre id="score"></pre></section>
+    <section class="card wide"><h2>IntentLock security validation</h2>
+      <p id="proof"></p><ul id="reasons"></ul></section>
+    <section class="card wide"><h2>Audit log</h2>
+      <button id="export">Export JSON</button><button id="clear">Clear</button>
+      <select id="filter" aria-label="Filter actions"><option value="">All actions</option><option value="BLOCKED">Blocked</option><option value="ALLOWED">Allowed</option><option value="RAN">Unprotected</option></select>
+      <div class="scroll"><table id="log"></table></div></section>
+  </main>
+
+  <main id="about" class="view" hidden>
+    <section class="card wide"><h2>About IntentLock AI</h2>
+      <p>You approve what an agent may do. IntentLock checks each tool call against that contract and records the decision in the audit log. The tools here are mocks.</p></section>
+    <section class="card"><h2>The problem</h2><p>Untrusted instructions can lead an AI agent to propose harmful or unauthorized actions.</p></section>
+    <section class="card"><h2>Prevention, not only detection</h2><p>Detection reports that an action was attempted. Prevention stops it before it runs.</p></section>
+    <section class="card"><h2>Separate duties</h2><p>The AI proposes a tool and its arguments. The firewall checks them against the approved contract, then allows or rejects.</p></section>
+    <section class="card"><h2>Future scope (not built yet)</h2><p>Sensitive-content inspection, other AI models, and agent frameworks.</p></section>
+  </main>
+
+  <main id="flow" class="view" hidden>
+    <h2 id="flowTitle" class="wide" aria-label="How a request is checked"></h2>
+    <ol class="wide steps">
+      <li class="card"><h3>Set the contract</h3><p>Choose the allowed tools and recipients.</p></li>
+      <li class="card"><h3>Give the task</h3><p>The agent receives your request.</p></li>
+      <li class="card"><h3>Agent asks to act</h3><p>It proposes a tool call with arguments.</p></li>
+      <li class="card"><h3>IntentLock checks</h3><p>With protection on, the call is allowed or blocked.</p></li>
+      <li class="card"><h3>Review the log</h3><p>See each decision and its reason.</p></li>
+    </ol>
+  </main>
+</div>
+
+<dialog id="login">
+  <h2>Demo login</h2>
+  <p>For demonstration only. This does not secure anything.</p>
+  <label class="stack">Your name<input id="who" autocomplete="off"></label>
+  <button id="hold"><span>Hold to confirm</span></button>
+  <button id="cancel">Cancel</button>
+  <p id="loginMsg" role="alert"></p>
+</dialog>
+
+<script>window.ATTACK_NAMES=__NAMES__;</script>
+<script src="app.js"></script>
+</body>
+</html>
