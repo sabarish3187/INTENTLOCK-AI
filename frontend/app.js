@@ -2,7 +2,7 @@ const $=id=>document.getElementById(id);
 const all=s=>[...document.querySelectorAll(s)];
 const fine=matchMedia('(hover:hover) and (pointer:fine)').matches;
 const calm=matchMedia('(prefers-reduced-motion:reduce)').matches;
-let log=[];
+let log=[],score=null;
 
 /* Backend: same calls as before */
 for(const n of window.ATTACK_NAMES){
@@ -21,6 +21,7 @@ async function go(body){
     const r=await fetch('run',{method:'POST',body:JSON.stringify({...body,task:$('task').value,protected:$('on').checked})});
     const d=await r.json();
     if(d.score){
+      score=d.score;proof();
       const pass=d.score.filter(x=>x.passed).length;
       $('score').textContent=pass+' / '+d.score.length+' passed\n'+d.score.map(x=>(x.passed?'PASS  ':'FAIL  ')+x.name+'  ('+x.ms+' ms)').join('\n');
     }else{
@@ -52,7 +53,19 @@ function show(d){
     for(const t of [e.time.slice(11,19),e.tool,JSON.stringify(e.args),label,e.simulated?'simulated':'live'])
       row.insertCell().textContent=t;
   }
-  applyFilter();
+  applyFilter();proof();
+}
+function proof(){
+  const blocked=log.filter(e=>!e.allowed);
+  const ok=log.filter(e=>e.allowed&&e.protected).length;
+  const passed=score?score.filter(x=>x.passed).length:0;
+  $('proof').textContent=(score?`Checks run: ${score.length}. Passed: ${passed}. Failed: ${score.length-passed}.`:'Checks not run yet.')+
+    ` Actions blocked: ${blocked.length}. Allowed under protection: ${ok}. Run unprotected: ${log.length-blocked.length-ok}.`;
+  $('reasons').replaceChildren(...[...new Set(blocked.map(e=>e.reason))].map(r=>{
+    const li=document.createElement('li');li.textContent=r;return li;
+  }));
+  const e=blocked[blocked.length-1];
+  $('decision').textContent=e?`\u2715 BLOCKED\nTool: ${e.tool}\nArguments: ${JSON.stringify(e.args)}\nRule: ${e.reason}\nSource: ${e.simulated?'simulated':'live'}\nRecorded in the audit log.`:'Nothing has been blocked yet.';
 }
 function applyFilter(){
   const f=$('filter').value;
