@@ -1,47 +1,78 @@
-"""All SQLite access. Every query is parameterised."""
+"""SQLite storage: users, test documents and the audit log."""
+import hashlib
+import hmac
+import json
+import os
+import secrets
 import sqlite3
-import threading
+from contextlib import closing
+
+try:
+    from .checks import redact
+except ImportError:
+    from checks import redact
+
+DB_PATH = os.environ.get("INTENTLOCK_DB", "intentlock.db")
+
+SCHEMA = """
+CREATE TABLE IF NOT EXISTS users(
+  username TEXT PRIMARY KEY, salt BLOB NOT NULL, hash BLOB NOT NULL);
+CREATE TABLE IF NOT EXISTS documents(
+  id INTEGER PRIMARY KEY, username TEXT, content TEXT NOT NULL,
+  created TEXT DEFAULT CURRENT_TIMESTAMP);
+CREATE TABLE IF NOT EXISTS audit_log(
+  id INTEGER PRIMARY KEY, time TEXT DEFAULT CURRENT_TIMESTAMP,
+  task TEXT, tool TEXT, arguments TEXT,
+  decision TEXT, rule TEXT, reason TEXT);
+"""
 
 
-class Database:
-    def __init__(self, path=":memory:"):
-        self._lock = threading.Lock()
-        self._conn = sqlite3.connect(path, check_same_thread=False)
-        with self._lock, self._conn:
-            self._conn.execute(
-                "CREATE TABLE IF NOT EXISTS approvals ("
-                "id TEXT PRIMARY KEY, fingerprint TEXT NOT NULL, status TEXT NOT NULL)")
-            self._conn.execute(
-                "CREATE TABLE IF NOT EXISTS audit ("
-                "id INTEGER PRIMARY KEY, tool TEXT, decision TEXT, reason TEXT, "
-                "at TEXT DEFAULT CURRENT_TIMESTAMP)")
+def _run(sql, params=()):
+    with closing(sqlite3.connect(DB_PATH)) as con:
+        con.row_factory = sqlite3.Row
+        with con:
+            cur = con.execute(sql, params)
+            return cur.lastrowid, [dict(r) for r in cur.fetchall()]
 
-    def _write(self, sql, params):
-        with self._lock, self._conn:
-            return self._conn.execute(sql, params).rowcount
 
-    def add_approval(self, approval_id, fingerprint):
-        self._write("INSERT INTO approvals VALUES (?, ?, ?)",
-                    (approval_id, fingerprint, "pending"))
+def init():
+    with closing(sqlite3.connect(DB_PATH)) as con:
+        con.executescript(SCHEMA)
 
-    def approve(self, approval_id):
-        return self._write(
-            "UPDATE approvals SET status = ? WHERE id = ? AND status = ?",
-            ("approved", approval_id, "pending")) == 1
 
-    def use_approval(self, approval_id, fingerprint):
-        """One atomic update, so an approval can only be used once."""
-        return self._write(
-            "UPDATE approvals SET status = ? "
-            "WHERE id = ? AND fingerprint = ? AND status = ?",
-            ("used", approval_id, fingerprint, "approved")) == 1
+def _hash(password, salt):
+    return hashlib.scrypt(password.encode(), salt=salt, n=2**14, r=8, p=1)
 
-    def log(self, tool, decision, reason):
-        self._write("INSERT INTO audit (tool, decision, reason) VALUES (?, ?, ?)",
-                    (tool, decision, reason))
 
-    def history(self):
-        with self._lock:
-            rows = self._conn.execute(
-                "SELECT tool, decision, reason, at FROM audit ORDER BY id").fetchall()
-        return [dict(zip(("tool", "decision", "reason", "at"), r)) for r in rows]
+def add_user(username, password):
+    salt = secrets.token_bytes(16)
+    _run("INSERT INTO users VALUES(?,?,?)",
+         (username, salt, _hash(password, salt)))
+
+
+def check_user(username, password):
+    _, rows = _run("SELECT salt, hash FROM users WHERE username=?", (username,))
+    return bool(rows) and hmac.compare_digest(
+        rows[0]["hash"], _hash(password, rows[0]["salt"]))
+
+
+def save_document(username, content):
+    return _run("INSERT INTO documents(username, content) VALUES(?,?)",
+                (username, content))[0]
+
+
+def log_event(task, tool, arguments, decision, rule, reason):
+    _run("INSERT INTO audit_log(task,tool,arguments,decision,rule,reason) "
+         "VALUES(?,?,?,?,?,?)",
+         (redact(task), tool, json.dumps(redact(arguments), default=str),
+          decision, rule, redact(reason)))
+
+
+def recent_events(limit=50):
+    return _run("SELECT * FROM audit_log ORDER BY id DESC LIMIT ?", (limit,))[1]
+
+
+def decision_counts():
+    _, rows = _run("SELECT decision, COUNT(*) AS n FROM audit_log "
+                   "GROUP BY decision")
+    return {r["decision"]: r["n"] for r in rows}
