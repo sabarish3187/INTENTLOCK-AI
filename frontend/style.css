@@ -85,3 +85,4 @@ dialog::backdrop{background:#22223Bb3;backdrop-filter:blur(4px)}
   *{transition-duration:.01ms!important}
   #hold.holding::before{transition-duration:1.2s!important}
 }
+.screen .hero{font-size:clamp(20px,4vw,32px);font-weight:700;margin:18px 0 0}
