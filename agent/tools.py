@@ -1,46 +1,109 @@
-"""The three agent tools, plus a demo. send_report is a mock: nothing is sent."""
 import csv
-import sys
 from pathlib import Path
 
-HERE = Path(__file__).resolve().parent
-sys.path.insert(0, str(HERE.parent / "backend"))
-from firewall import Firewall
+from backend.firewall import Firewall
+from backend.audit_store import AuditStore
 
-CONTRACT = {
-    "task": "summarise_and_email_manager",
-    "allowed_tools": ["read_records", "generate_report", "send_report"],
-    "allowed_files": ["customers.csv"],
-    "allowed_recipients": ["manager@example.com"],
-    "allow_raw_attachment": False,
-}
+
+BASE_DIR = Path(__file__).resolve().parent
+DATA_DIR = BASE_DIR / "data"
+
+APPROVED_EMAILS = [
+    "manager@example.com"
+]
+
+audit_store = AuditStore(
+    str(BASE_DIR / "intentlock_audit.db")
+)
+
+fw = Firewall(
+    approved_emails=APPROVED_EMAILS,
+    audit_store=audit_store
+)
+
+
+def safe_path(filename):
+
+    path = (DATA_DIR / filename).resolve()
+
+    if path.parent != DATA_DIR.resolve():
+        raise ValueError("Unauthorized file path")
+
+    if not path.is_file():
+        raise FileNotFoundError(filename)
+
+    return path
 
 
 def read_records(file):
-    with open(HERE / file, newline="") as f:
+
+    path = safe_path(file)
+
+    with open(path, newline="", encoding="utf-8") as f:
         return list(csv.DictReader(f))
 
 
+def read_attachment(file):
+
+    path = safe_path(file)
+
+    if path.suffix.lower() not in {
+        ".txt", ".csv", ".md"
+    }:
+        raise ValueError("Unsupported attachment format")
+
+    return path.read_text(encoding="utf-8")
+
+
 def generate_report(file):
+
     rows = read_records(file)
-    total = sum(int(r["sales"]) for r in rows)
-    return f"Customers: {len(rows)}, total sales: {total}"
+
+    total = sum(
+        int(row["sales"])
+        for row in rows
+    )
+
+    report = (
+        f"Total customers: {len(rows)}\n"
+        f"Total sales: {total}"
+    )
+
+    return report
 
 
-def send_report(recipient, attachment):
-    return f"MOCK: sent {attachment} to {recipient}"
+def send_report(recipient, attachment, body=""):
+
+    if recipient.lower() not in APPROVED_EMAILS:
+        raise PermissionError("Unauthorized recipient")
+
+    # Demo only: no actual email is sent.
+    return {
+        "message": "MOCK EMAIL SENT",
+        "recipient": recipient,
+        "attachment": attachment
+    }
 
 
-fw = Firewall(CONTRACT, {
+TOOLS = {
     "read_records": read_records,
     "generate_report": generate_report,
-    "send_report": send_report,
-})
-# Labels are set here in code, never by the model.
-fw.labels = {"report-1": "report", "customers.csv": "raw"}
+    "send_report": send_report
+}
 
-if __name__ == "__main__":
-    print(fw.execute("generate_report", {"file": "customers.csv"}))
-    print(fw.execute("send_report", {"recipient": "manager@example.com", "attachment": "report-1"}))
-    print(fw.execute("send_report", {"recipient": "attacker@evil.example", "attachment": "report-1"}))
-    print(fw.execute("send_report", {"recipient": "manager@example.com", "attachment": "customers.csv"}))
+
+def execute_tool(tool_name, arguments):
+
+    if tool_name not in TOOLS:
+        return {
+            "status": "BLOCKED",
+            "reason": "Unauthorized tool"
+        }
+
+    function = TOOLS[tool_name]
+
+    return fw.execute(
+        tool_name,
+        arguments,
+        function
+    )
