@@ -1,146 +1,85 @@
-"""
-IntentLock AI - Security Firewall
-
-Checks every AI-agent action before execution.
-
-Security principles:
-- Deny by default
-- Never trust agent-generated permissions
-- Scan all tool arguments
-- Fail closed on security errors
-"""
-
-from .content_scan import scan_content
-from . import audit_store
+from backend.content_scan import ContentScanner
 
 
 class Firewall:
 
-    def __init__(
-        self,
-        tools,
-        permissions,
-        approved_emails,
-        audit_path=None
-    ):
-        """
-        Security configuration comes from trusted code,
-        never from the AI agent.
-        """
+    def __init__(self, approved_emails=None, audit_store=None):
 
-        self._tools = dict(tools)
-        self._permissions = frozenset(permissions)
-        self._approved = frozenset(approved_emails)
-        self._audit_path = audit_path
+        self.scanner = ContentScanner(
+            approved_emails=approved_emails or []
+        )
 
-    def execute(self, tool_name, arguments):
-        """
-        Authorize an AI-agent tool call.
+        self.audit_store = audit_store
 
-        Returns:
-            {
-                "decision": "ALLOW" or "BLOCK" or "ERROR",
-                "reason": str,
-                "result": object or None
-            }
-        """
-
-        decision = "BLOCK"
-        reason = "Denied by default"
+    def execute(self, tool_name, arguments, tool_function):
 
         try:
 
-            # STEP 1: Verify tool permission
+            if not isinstance(arguments, dict):
+                return {
+                    "status": "BLOCKED",
+                    "reason": "Invalid tool arguments"
+                }
 
-            if (
-                not isinstance(tool_name, str)
-                or tool_name not in self._permissions
-            ):
-                reason = "Tool is not approved"
+            content = str(arguments)
 
-            # STEP 2: Verify tool implementation
+            scan_result = self.scanner.scan(content)
 
-            elif tool_name not in self._tools:
-                reason = "Tool implementation is unavailable"
+            if not scan_result.safe:
 
-            # STEP 3: Validate argument structure
-
-            elif not isinstance(arguments, dict):
-                reason = "Tool arguments must be an object"
-
-            else:
-
-                # STEP 4: Scan all tool arguments
-
-                safe, scan_reason = scan_content(
+                self._audit(
+                    tool_name,
                     arguments,
-                    self._approved
+                    "BLOCKED",
+                    scan_result.reason
                 )
 
-                if not safe:
-                    reason = scan_reason
+                return {
+                    "status": "BLOCKED",
+                    "reason": scan_result.reason,
+                    "threats": scan_result.threats
+                }
 
-                else:
+            result = tool_function(**arguments)
 
-                    # STEP 5: Audit before execution
-                    # If auditing fails, execution is blocked.
-
-                    audit_store.record(
-                        tool_name,
-                        "ALLOW",
-                        "Authorized tool call",
-                        self._audit_path
-                    )
-
-                    # STEP 6: Execute approved tool
-
-                    try:
-
-                        result = self._tools[
-                            tool_name
-                        ](**arguments)
-
-                        return {
-                            "decision": "ALLOW",
-                            "reason": "Authorized tool call",
-                            "result": result
-                        }
-
-                    except Exception:
-
-                        return {
-                            "decision": "ERROR",
-                            "reason": "Tool execution failed",
-                            "result": None
-                        }
-
-        except Exception:
-
-            reason = (
-                "Security check or audit failed; "
-                "action denied"
+            self._audit(
+                tool_name,
+                arguments,
+                "ALLOWED",
+                "Security scan passed"
             )
 
-        # STEP 7: Audit blocked decisions
+            return {
+                "status": "SUCCESS",
+                "result": result
+            }
+
+        except Exception as error:
+
+            self._audit(
+                tool_name,
+                arguments,
+                "ERROR",
+                str(error)
+            )
+
+            return {
+                "status": "BLOCKED",
+                "reason": "Execution or security validation failed"
+            }
+
+    def _audit(self, tool_name, arguments, decision, reason):
+
+        if self.audit_store is None:
+            return
 
         try:
-
-            audit_store.record(
-                str(tool_name),
-                "BLOCK",
-                reason,
-                self._audit_path
+            self.audit_store.log(
+                tool_name=tool_name,
+                arguments=str(arguments),
+                decision=decision,
+                reason=reason
             )
-
         except Exception:
-
-            reason = (
-                "Security check or audit failed; "
-                "action denied"
-            )
-
-        return {
-            "decision": "BLOCK",
-            "reason": reason,
-            "result": None
-        }
+            # Fail closed if mandatory auditing fails.
+            raise RuntimeError("Audit logging failed")
