@@ -85,6 +85,7 @@ def state(message=""):
 
 
 def run(mode, task, protected, name=None, document=None):
+       
     def read_records(file):
         if file == "meeting_notes.txt":
             return document or DOC
