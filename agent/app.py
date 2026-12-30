@@ -9,7 +9,7 @@ Create user:
 
 All email tools are MOCKS. No real emails are sent.
 """
-import storage
+from backend import storage
 import contextlib
 import getpass
 import io
