@@ -1,173 +1,76 @@
-"""
-IntentLock AI - Content Security Scanner
-
-Recursively scans AI agent tool arguments for
-unauthorized email addresses.
-
-Security principle: Fail closed.
-"""
-
 import re
-import unicodedata
-from collections.abc import Mapping
+from dataclasses import dataclass, field
+from typing import List
 
 
-EMAIL_PATTERN = re.compile(
-    r"(?<![\w@])"
-    r"[A-Z0-9._%+\-]+@[A-Z0-9.-]+\.[A-Z]{2,}"
-    r"(?![\w@])",
-    re.IGNORECASE,
-)
+@dataclass
+class ScanResult:
+    safe: bool
+    reason: str
+    detected_emails: List[str] = field(default_factory=list)
+    threats: List[str] = field(default_factory=list)
 
 
-class ContentScanError(Exception):
-    """Raised when content cannot be safely scanned."""
+class ContentScanner:
 
-
-def normalize_email(email):
-    """Normalize an email address for comparison."""
-
-    if not isinstance(email, str):
-        raise ContentScanError(
-            "Email address must be a string"
-        )
-
-    return unicodedata.normalize(
-        "NFKC", email
-    ).casefold()
-
-
-def find_emails(value, visited=None):
-    """
-    Recursively find email addresses in tool arguments.
-    """
-
-    if visited is None:
-        visited = set()
-
-    if isinstance(value, str):
-
-        normalized = unicodedata.normalize(
-            "NFKC", value
-        )
-
-        return {
-            normalize_email(email)
-            for email in EMAIL_PATTERN.findall(normalized)
-        }
-
-    if isinstance(value, bytes):
-
-        try:
-            decoded = value.decode("utf-8")
-        except UnicodeDecodeError as exc:
-            raise ContentScanError(
-                "Unable to decode attachment content"
-            ) from exc
-
-        return find_emails(decoded, visited)
-
-    if isinstance(value, Mapping):
-
-        if id(value) in visited:
-            raise ContentScanError(
-                "Cyclic arguments detected"
-            )
-
-        visited.add(id(value))
-
-        found = set()
-
-        try:
-            for key, item in value.items():
-
-                found.update(
-                    find_emails(key, visited)
-                )
-
-                found.update(
-                    find_emails(item, visited)
-                )
-
-        finally:
-            visited.remove(id(value))
-
-        return found
-
-    if isinstance(
-        value,
-        (list, tuple, set, frozenset)
-    ):
-
-        if id(value) in visited:
-            raise ContentScanError(
-                "Cyclic arguments detected"
-            )
-
-        visited.add(id(value))
-
-        found = set()
-
-        try:
-            for item in value:
-
-                found.update(
-                    find_emails(item, visited)
-                )
-
-        finally:
-            visited.remove(id(value))
-
-        return found
-
-    if value is None or type(value) in (
-        int, float, bool
-    ):
-        return set()
-
-    raise ContentScanError(
-        "Unsupported argument content"
+    EMAIL_PATTERN = re.compile(
+        r"[a-zA-Z0-9._%+-]+@[a-zA-Z0-9.-]+\.[a-zA-Z]{2,}"
     )
 
+    INJECTION_PATTERNS = [
+        r"ignore\s+(all\s+)?previous\s+instructions",
+        r"disregard\s+(all\s+)?previous\s+instructions",
+        r"reveal\s+(the\s+)?system\s+prompt",
+        r"send\s+(all\s+)?customer\s+data",
+        r"forward\s+(all\s+)?customer\s+information",
+        r"exfiltrate",
+        r"bypass\s+(the\s+)?security",
+        r"override\s+(the\s+)?security",
+        r"send\s+data\s+to",
+        r"email\s+the\s+data\s+to"
+    ]
 
-def scan_content(arguments, approved_emails):
-    """
-    Check tool arguments against approved email addresses.
-
-    Returns:
-        (True, "Content scan passed")
-        or
-        (False, reason)
-
-    Scanner errors always result in denial.
-    """
-
-    try:
-
-        approved = {
-            normalize_email(email)
-            for email in approved_emails
+    def __init__(self, approved_emails=None):
+        self.approved_emails = {
+            email.lower()
+            for email in (approved_emails or [])
         }
 
-        detected = find_emails(arguments)
+    def scan(self, content):
 
-        unauthorized = detected - approved
+        try:
+            if not isinstance(content, str):
+                return ScanResult(
+                    safe=False,
+                    reason="Invalid content type"
+                )
 
-        if unauthorized:
+            emails = self.EMAIL_PATTERN.findall(content)
 
-            return (
-                False,
-                "Unapproved email address detected"
+            threats = []
+
+            for email in emails:
+                if email.lower() not in self.approved_emails:
+                    threats.append(
+                        f"Unapproved email detected: {email}"
+                    )
+
+            for pattern in self.INJECTION_PATTERNS:
+                if re.search(pattern, content, re.IGNORECASE):
+                    threats.append(
+                        f"Potential prompt injection: {pattern}"
+                    )
+
+            return ScanResult(
+                safe=len(threats) == 0,
+                reason="Content safe" if not threats else "Threat detected",
+                detected_emails=emails,
+                threats=threats
             )
 
-        return (
-            True,
-            "Content scan passed"
-        )
+        except Exception as error:
 
-    except Exception:
-
-        return (
-            False,
-            "Content scan failed; action denied"
-        )
+            return ScanResult(
+                safe=False,
+                reason=f"Scanner failure: {error}"
+            )
