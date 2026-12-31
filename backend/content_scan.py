@@ -3,6 +3,10 @@ from dataclasses import dataclass, field
 from typing import List
 
 
+# --------------------------------------------------
+# SCAN RESULT
+# --------------------------------------------------
+
 @dataclass
 class ScanResult:
     safe: bool
@@ -11,11 +15,99 @@ class ScanResult:
     threats: List[str] = field(default_factory=list)
 
 
+# --------------------------------------------------
+# EMAIL UTILITIES
+# --------------------------------------------------
+
+EMAIL_PATTERN = re.compile(
+    r"[a-zA-Z0-9._%+-]+@[a-zA-Z0-9.-]+\.[a-zA-Z]{2,}"
+)
+
+
+def normalize_email(email):
+    if not isinstance(email, str):
+        raise ValueError("Email must be a string")
+
+    return email.strip().lower()
+
+
+def find_emails(data, visited=None):
+
+    if visited is None:
+        visited = set()
+
+    if isinstance(data, (dict, list, tuple, set)):
+
+        object_id = id(data)
+
+        if object_id in visited:
+            raise ValueError("Cyclic data detected")
+
+        visited.add(object_id)
+
+        emails = set()
+
+        try:
+            values = data.values() if isinstance(data, dict) else data
+
+            for value in values:
+                emails.update(find_emails(value, visited))
+
+        finally:
+            visited.remove(object_id)
+
+        return emails
+
+    if isinstance(data, bytes):
+        data = data.decode("utf-8")
+
+    if isinstance(data, str):
+        return {
+            normalize_email(email)
+            for email in EMAIL_PATTERN.findall(data)
+        }
+
+    if data is None or isinstance(data, (int, float, bool)):
+        return set()
+
+    raise ValueError("Unsupported content type")
+
+
+# --------------------------------------------------
+# COMPATIBILITY SCAN FUNCTION
+# --------------------------------------------------
+
+def scan_content(arguments, approved_emails=None):
+
+    try:
+        if not isinstance(arguments, dict):
+            return False, "Scan failed: Invalid arguments"
+
+        approved = {
+            normalize_email(email)
+            for email in (approved_emails or [])
+        }
+
+        detected = find_emails(arguments)
+
+        unapproved = detected - approved
+
+        if unapproved:
+            return False, "Unapproved email detected"
+
+        return True, "Content scan passed"
+
+    except Exception as error:
+        return False, f"Scan failed: {error}"
+
+
+# --------------------------------------------------
+# ORIGINAL CONTENT SCANNER
+# --------------------------------------------------
+
 class ContentScanner:
 
-    EMAIL_PATTERN = re.compile(
-        r"[a-zA-Z0-9._%+-]+@[a-zA-Z0-9.-]+\.[a-zA-Z]{2,}"
-    )
+    EMAIL_PATTERN = EMAIL_PATTERN
 
     INJECTION_PATTERNS = [
         r"ignore\s+(all\s+)?previous\s+instructions",
@@ -31,8 +123,9 @@ class ContentScanner:
     ]
 
     def __init__(self, approved_emails=None):
+
         self.approved_emails = {
-            email.lower()
+            normalize_email(email)
             for email in (approved_emails or [])
         }
 
@@ -50,12 +143,14 @@ class ContentScanner:
             threats = []
 
             for email in emails:
-                if email.lower() not in self.approved_emails:
+
+                if normalize_email(email) not in self.approved_emails:
                     threats.append(
                         f"Unapproved email detected: {email}"
                     )
 
             for pattern in self.INJECTION_PATTERNS:
+
                 if re.search(pattern, content, re.IGNORECASE):
                     threats.append(
                         f"Potential prompt injection: {pattern}"
