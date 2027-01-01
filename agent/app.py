@@ -18,6 +18,7 @@ import secrets
 import sqlite3
 import sys
 import time
+import storage
 
 from http.cookies import CookieError, SimpleCookie
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
