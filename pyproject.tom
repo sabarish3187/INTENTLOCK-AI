@@ -1,0 +1,8 @@
+[project]
+name = "intentlock-ai"
+version = "0.1.0"
+requires-python = ">=3.12"
+dependencies = ["google-genai"]
+
+[tool.vercel]
+entrypoint = "agent.app:handler"
