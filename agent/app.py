@@ -9,15 +9,24 @@ Create user:
 
 All email tools are MOCKS. No real emails are sent.
 """
-from backend import storage
+
 import contextlib
 import getpass
 import io
 import json
 import secrets
 import sqlite3
-import sys
+
 import time
+import sys
+import os
+
+sys.path.append(
+    os.path.abspath(
+        os.path.join(os.path.dirname(__file__), "..", "backend")
+    )
+)
+
 import storage
 
 from http.cookies import CookieError, SimpleCookie
