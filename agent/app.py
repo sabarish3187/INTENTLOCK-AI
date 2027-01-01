@@ -66,8 +66,8 @@ AUDIT_PATH = HERE / "intentlock_audit.db"
 # CONFIGURATION
 # --------------------------------------------------
 
-HOST = "127.0.0.1"
-PORT = 8000
+HOST = "0.0.0.0"
+PORT = int(os.environ.get("PORT", 8000))
 
 MAX_BODY = 100_000
 MAX_DOCUMENT = 50_000
